@@ -31,6 +31,8 @@ dialog{border:none;padding:0;border-radius:20px;background:white;color:inherit;w
 @media(max-width:710px){.explain{padding:14px 15px 18px}.pair{display:block;padding:13px 0}.term{align-items:center;margin-bottom:5px}.term>.no{margin:0}.courseModes{gap:0;justify-content:space-between;padding:0 12px}.courseModes button,.courseModes button:last-child{font-size:.9rem;margin:0}.courseModes .stepN{display:none}.courseSheet .foot{padding:12px}.courseSheet .foot>.group{flex:0 1 auto}.courseSheet .foot>button{flex:0 1 auto;padding-inline:15px}.courseHero{min-height:143px}.prompt{padding:13px 14px}.prompt h2{font-size:1.07rem}.explain .story{display:block}.explain .story b{display:block;margin-bottom:4px}.cue>div{margin-left:30px}.courseHero>.info>.group>.paper{display:inline-flex}.courseHero .tag.paper{font-size:.75rem}.courseHero>.info>.group{max-width:76%}.courseHero img{width:26%}.courseModes button:last-child svg{display:none}}
 @media(max-width:410px){.courseModes{padding:0 9px}.courseModes button,.courseModes button:last-child{font-size:.84rem}.courseHero>.info>.group>.paper{display:none}.courseSheet .foot>.group{flex-basis:auto}.courseSheet .foot{justify-content:space-between}.courseSheet .foot .group{gap:4px;flex-wrap:wrap}.courseSheet .foot button{padding-inline:8px;font-size:.89rem}.courseSheet .foot .ghost{font-size:.83rem}.courseHero h1{width:76%}.courseHero .hook{width:77%}}
 
+#study-privacy{max-width:730px;padding:14px 15px 26px;margin:auto;font-size:13px;text-align:center;color:var(--gray)}
+#study-privacy details{padding-top:2px}#study-privacy summary{display:inline-block;cursor:pointer;padding:8px 12px}#study-privacy summary:hover{color:var(--green)}#study-privacy p{margin:4px 0 10px}#stat-control{font-size:14px;margin-top:4px}
 </style>
 </head>
 <body>
@@ -113,6 +115,7 @@ function commitTask(){
   logChoice(id,a.v)
  }
  a.done=true
+ window.countStudyAction?.('answer')
  r.complete=topic(db.n).sequence.every(x=>r.a[x]?.done)
  save();render()
  if(essay(id))notify('已记录 '+a.score+' / '+worth[q.t]+' 分')
@@ -357,7 +360,7 @@ function selectOpt(v,e=false){
  if(!e&&q.t=='s')return submitOpt()
  save();render()
 }
-function submitOpt(){let bag=db.round,id=bag.list[bag.pos],a=bag.a[id];if(!a?.v||a.done)return;a.done=true;logChoice(id,a.v);save();render()}
+function submitOpt(){let bag=db.round,id=bag.list[bag.pos],a=bag.a[id];if(!a?.v||a.done)return;a.done=true;window.countStudyAction?.('answer');logChoice(id,a.v);save();render()}
 function endRound(){db.round=null;save();render(true)}
 function turnOpt(d){db.round.pos+=d;db.round.over=db.round.pos>=db.round.list.length;save();render(true)}
 function optPractice(){
@@ -406,7 +409,7 @@ function writeBody(id,a,e=false,check=false){
 function checkWork(){let a=db.draft[wsel];a.check=!a.check;save();render()}
 function saveWork(){
  let a=db.draft[wsel],q=bank[wsel],score=scoreQ(a,q)
- db.pract[wsel]={score}
+ window.countStudyAction?.('answer');db.pract[wsel]={score}
  if(score<worth[q.t])db.errors[wsel]={score,at:Date.now()};else delete db.errors[wsel]
  save();go('written');notify('自评 '+score+' 分，'+(score<worth[q.t]?'已加入错题本':'已完成这道题'))
 }
@@ -459,6 +462,7 @@ function confirmHand(){
 function handIn(){
  closePop();let r=db.exam;if(r.finished)return
  r.finished=true
+ window.countStudyAction?.('paper')
  r.list.forEach(id=>{if(essay(id))r.a[id]??={texts:[],marks:{}};else logChoice(id,r.a[id]?.v||'')})
  r.pos=15;save();render(true)
 }
@@ -503,4 +507,84 @@ if(!courseLink())render();if(!local)notify('当前浏览器无法长期保存复
 
 </script>
 
+<footer id="study-privacy"><details><summary><span id="stat-note">访问统计</span> · 隐私设置</summary>
+<p>本站用随机浏览器编号估算访客人数，只汇总打开网页、点击或开始填写、提交练习和模考的次数。答案、成绩和错题留在本机。统计后台不保存姓名、IP 地址或答题内容，统计明细采用 90 天滚动窗口。关闭后停止后续统计，不影响学习功能。</p>
+<button class="outline" id="stat-control">管理统计</button></details></footer>
+<script>
+;(()=>{
+'use strict';
+if(typeof location==='undefined'||location.origin!=='https://nieyifei0303-create.github.io'||!/^\/Maogai-Review\/(index\.html)?$/.test(location.pathname))return
+const endpoint='https://maogai-activity-26-vp7r.vigilantmonkey32.chatgpt.site/count'
+const check=location.hash==='#stats-check'
+const viewLabel=document.getElementById('stat-note')
+const control=document.getElementById('stat-control')
+const privacyKey='maogai.count.off',browserKey='maogai.count.browser'
+const get=k=>{try{return localStorage.getItem(k)}catch{return null}}
+function set(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch{}}
+const block=navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||!window.crypto?.getRandomValues
+const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),i=>i.toString(16).padStart(2,'0')).join('')
+let enabled=!block&&get(privacyKey)!=='1',id,pageId,actions=0,answers=0,papers=0,timer=0,last='',sent='',tries=0,seq=0
+const seen=new WeakSet()
+function describe(){
+ viewLabel.textContent=check?'统计自测 · 不计入报表':enabled?'匿名使用统计已开启':'匿名使用统计已关闭'
+ control.textContent=block?'已遵循浏览器隐私选项':enabled?'关闭统计':'开启统计'
+ control.disabled=block
+}
+function flush(force=false){
+ clearTimeout(timer);timer=0
+ if(!enabled||!id||document.prerendering||get(privacyKey)==='1')return
+ const data=JSON.stringify([id,pageId,actions,answers,papers])
+ if(data===sent||(!force&&data===last))return
+ const n=++seq
+ last=data
+ fetch(endpoint,{method:'POST',body:data,mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',keepalive:true,redirect:'error'}).then(res=>{
+  if(res.status!==204)throw Error()
+  if(n!==seq)return
+  sent=data;tries=0
+  if(check)viewLabel.textContent='统计自测成功 · '+actions+' 次互动，'+answers+' 次练习提交，'+papers+' 次交卷'
+ }).catch(()=>{
+  if(n!==seq||!enabled)return
+  last=''
+  if(check)viewLabel.textContent='统计暂时未连接，复习功能正常'
+  if(++tries<=2&&!timer)timer=setTimeout(()=>flush(),tries*4000)
+ })
+}
+function start(){
+ if(!enabled||document.prerendering||document.visibilityState==='hidden'||id)return
+ id=check?'0'.repeat(32):get(browserKey)
+ if(!/^[0-9a-f]{32}$/.test(id||'')){id=newId();set(browserKey,id)}
+ pageId=newId();actions=0;answers=0;papers=0;last='';sent='';tries=0;flush()
+}
+function event(kind){
+ if(!enabled||!id||actions>=10000)return
+ if(kind==='answer')answers=Math.min(actions,answers+1)
+ else if(kind==='paper')papers=Math.min(100,actions,papers+1)
+ else actions++
+ if(!timer)timer=setTimeout(()=>flush(),actions===1?350:1800)
+}
+function update(on){
+ enabled=on&&!block;seq++;clearTimeout(timer);timer=0;id=null
+ if(!enabled)set(browserKey,null)
+ describe();if(enabled)start()
+}
+control.addEventListener('click',()=>{set(privacyKey,enabled?'1':null);update(!enabled)})
+window.addEventListener('storage',e=>{if(e.key===privacyKey)update(e.newValue!=='1')})
+document.addEventListener('click',e=>{
+ if(!e.isTrusted||!(e.target instanceof Element))return
+ const b=e.target.closest('button,summary,input[type="checkbox"]')
+ if(b&&!b.disabled&&!b.closest('#study-privacy'))event('click')
+},true)
+document.addEventListener('input',e=>{
+ if(!e.isTrusted||!(e.target instanceof HTMLTextAreaElement)||seen.has(e.target))return
+ seen.add(e.target);event('input')
+},true)
+window.countStudyAction=event
+window.addEventListener('pagehide',()=>flush(true))
+window.addEventListener('online',()=>{tries=0;flush(true)})
+document.addEventListener('visibilitychange',()=>document.hidden?flush(true):start())
+document.addEventListener('prerenderingchange',start)
+describe();start()
+})()
+
+</script>
 </body></html>
